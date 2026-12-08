@@ -1,0 +1,759 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Command &amp; Conquer: Red Alert 2 — Yuri's Revenge</title>
+
+<style>
+    :root {
+        color-scheme: dark;
+        font-family: Arial, Helvetica, sans-serif;
+    }
+
+    html,
+    body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        min-height: 100%;
+        overflow: hidden;
+        background: #000;
+    }
+
+    button,
+    a {
+        -webkit-tap-highlight-color: transparent;
+    }
+
+    #screen_container {
+        position: fixed;
+        top: 50%;
+        left: 50%;
+        width: min(100vw, 133.333vh);
+        height: min(100vh, 75vw);
+        width: min(100vw, 133.333dvh);
+        height: min(100dvh, 75vw);
+        overflow: hidden;
+        background: #000;
+        transform: translate(-50%, -50%);
+    }
+
+    #screen_container canvas {
+        position: absolute;
+        inset: 0;
+        display: block;
+        width: 100% !important;
+        height: 100% !important;
+        max-width: none !important;
+        max-height: none !important;
+        image-rendering: pixelated;
+        background: #000;
+    }
+
+
+    /* Metro-style edition picker */
+    #edition-selector {
+        position: fixed;
+        inset: 0;
+        z-index: 2147483647;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 28px;
+        box-sizing: border-box;
+        overflow: auto;
+        background: #101010;
+        color: #fff;
+        font-family: "Segoe UI", Arial, sans-serif;
+    }
+
+    #edition-selector.hidden { display: none; }
+
+    .metro-picker {
+        width: min(760px, 100%);
+        margin: auto;
+    }
+
+    .metro-eyebrow {
+        margin: 0 0 12px;
+        color: #aaa;
+        font-size: 13px;
+        letter-spacing: .18em;
+        text-transform: uppercase;
+    }
+
+    .metro-heading {
+        margin: 0 0 10px;
+        font-size: clamp(30px, 6vw, 48px);
+        font-weight: 300;
+        letter-spacing: -.035em;
+    }
+
+    .metro-description {
+        margin: 0 0 30px;
+        color: #bdbdbd;
+        font-size: 15px;
+        line-height: 1.6;
+    }
+
+    .metro-tiles {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px;
+    }
+
+    .metro-tile {
+        position: relative;
+        min-height: 190px;
+        padding: 22px;
+        border: 0;
+        border-radius: 0;
+        background: #0078d7;
+        color: #fff;
+        text-align: left;
+        font: inherit;
+        cursor: pointer;
+        transition: filter .15s ease, transform .15s ease;
+    }
+
+    .metro-tile:nth-child(2) { background: #68217a; }
+    .metro-tile:hover { filter: brightness(1.13); }
+    .metro-tile:active { transform: scale(.985); }
+    .metro-tile .tile-mark {
+        display: block;
+        margin-bottom: 26px;
+        font-size: 28px;
+        font-weight: 300;
+        opacity: .9;
+    }
+    .metro-tile .tile-title {
+        display: block;
+        font-size: clamp(19px, 3vw, 25px);
+        font-weight: 600;
+        line-height: 1.2;
+    }
+    .metro-tile .tile-subtitle {
+        display: block;
+        margin-top: 8px;
+        font-size: 13px;
+        opacity: .82;
+    }
+
+    @media (max-width: 560px) {
+        #edition-selector { padding: 22px; }
+        .metro-tiles { grid-template-columns: 1fr; }
+        .metro-tile { min-height: 145px; }
+        .metro-tile .tile-mark { margin-bottom: 14px; }
+    }
+
+    /* Loading screen */
+    #loader,
+    #exit_overlay {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #eef4fb;
+        text-align: center;
+    }
+
+    #loader {
+        z-index: 2147483646;
+        background: #0b0f14 center / cover no-repeat url("redalert2bg.jpg");
+        transition: opacity .6s ease, visibility .6s ease;
+    }
+
+    #loader::before,
+    #exit_overlay::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background:
+            radial-gradient(120% 80% at 50% 110%, rgba(0, 0, 0, .94), rgba(0, 0, 0, .58) 55%, rgba(0, 0, 0, .38)),
+            linear-gradient(180deg, rgba(0, 0, 0, .58), rgba(0, 0, 0, .2) 40%, rgba(0, 0, 0, .68));
+    }
+
+    #loader.hidden,
+    #exit_overlay.hidden {
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+    }
+
+    .loader-inner {
+        position: relative;
+        width: min(560px, 82vw);
+        text-shadow: 0 2px 14px rgba(0, 0, 0, .85);
+    }
+
+    .loader-inner .title {
+        margin: 0 0 4px;
+        color: #fff;
+        font-size: clamp(30px, 7vw, 52px);
+        font-weight: 800;
+        letter-spacing: .14em;
+    }
+
+    .loader-inner .title span {
+        color: #7fc6ff;
+    }
+
+    .loader-inner .subtitle {
+        margin: 0 0 34px;
+        color: #b8d4ee;
+        font-size: clamp(12px, 2.4vw, 15px);
+        letter-spacing: .42em;
+        text-transform: uppercase;
+    }
+
+    .bar-wrap {
+        height: 10px;
+        overflow: hidden;
+        border: 1px solid rgba(255, 255, 255, .22);
+        border-radius: 999px;
+        background: rgba(255, 255, 255, .14);
+        box-shadow: inset 0 1px 4px rgba(0, 0, 0, .6);
+    }
+
+    #loader_bar {
+        width: 0;
+        height: 100%;
+        border-radius: inherit;
+        background: linear-gradient(90deg, #2f9bff, #7fd4ff 55%, #2f9bff);
+        background-size: 200% 100%;
+        animation: bar-shine 1.6s linear infinite;
+        transition: width .25s ease;
+    }
+
+    #loader_bar.indeterminate {
+        width: 34% !important;
+        animation: bar-indeterminate 1.1s ease-in-out infinite;
+    }
+
+    #loader_text {
+        min-height: 18px;
+        margin-top: 16px;
+        color: #cfddee;
+        font-size: 13px;
+        letter-spacing: .08em;
+    }
+
+    .loader-inner .footnote {
+        margin-top: 22px;
+        color: rgba(207, 221, 238, .62);
+        font-size: 11px;
+        letter-spacing: .1em;
+    }
+
+    .loader-inner .storage-note {
+        margin: 10px 0 0;
+        color: rgba(255, 219, 128, .78);
+        font-size: 11px;
+        line-height: 1.45;
+    }
+
+    #start_game_button {
+        min-width: 210px;
+        height: 48px;
+        margin: 22px auto 4px;
+        padding: 0 24px;
+        border: 1px solid rgba(255, 255, 255, .32);
+        border-radius: 8px;
+        background: linear-gradient(180deg, #2f9bff, #0169cc);
+        color: #fff;
+        box-shadow: 0 10px 30px rgba(0, 73, 145, .4);
+        font: 700 15px Arial, Helvetica, sans-serif;
+        cursor: pointer;
+    }
+
+    #start_game_button:hover { filter: brightness(1.08); }
+    #start_game_button:active { transform: scale(.98); }
+    #start_game_button.hidden { display: none; }
+
+    #loader.ready .bar-wrap,
+    #loader.ready #loader_text {
+        display: none;
+    }
+
+    @keyframes bar-shine {
+        from { background-position: 200% 0; }
+        to { background-position: -200% 0; }
+    }
+
+    @keyframes bar-indeterminate {
+        0%, 100% { margin-left: 0; }
+        50% { margin-left: 66%; }
+    }
+
+    /* Exit screen */
+    #exit_overlay {
+        z-index: 2147483647;
+        background: rgba(5, 10, 16, .97);
+        transition: opacity .18s ease, visibility .18s ease;
+    }
+
+    .saving-card {
+        position: relative;
+        width: min(460px, 82vw);
+        padding: 38px 30px;
+        box-sizing: border-box;
+        border: 1px solid rgba(127, 198, 255, .25);
+        border-radius: 14px;
+        background: rgba(10, 20, 31, .9);
+        box-shadow: 0 20px 70px rgba(0, 0, 0, .55);
+    }
+
+    .saving-spinner {
+        width: 42px;
+        height: 42px;
+        margin: 0 auto 22px;
+        border: 4px solid rgba(127, 198, 255, .2);
+        border-top-color: #7fc6ff;
+        border-radius: 50%;
+        animation: saving-spin .8s linear infinite;
+    }
+
+    .saving-card h2 {
+        margin: 0 0 10px;
+        font-size: clamp(20px, 4vw, 28px);
+    }
+
+    .saving-card p {
+        margin: 0;
+        color: #b8d4ee;
+        font-size: 14px;
+        line-height: 1.5;
+    }
+
+    @keyframes saving-spin {
+        to { transform: rotate(360deg); }
+    }
+
+    /* Lemon-Web bottom navigation */
+    #lw-bottom-nav {
+        position: fixed;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        z-index: 2147483644;
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        width: 100%;
+        height: 56px;
+        padding: 7px max(12px, env(safe-area-inset-right)) max(7px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+        box-sizing: border-box;
+        background: #fff;
+        box-shadow: 0 -3px 14px rgba(0, 0, 0, .22);
+        opacity: 1;
+        visibility: visible;
+        transform: translateY(0);
+        pointer-events: auto;
+        transition: opacity .3s ease, visibility .3s ease, transform .3s ease;
+    }
+
+    #lw-bottom-nav.lw-hidden {
+        opacity: 0;
+        visibility: hidden;
+        transform: translateY(100%);
+        pointer-events: none;
+    }
+
+    #lw-nav-controls {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        height: 100%;
+        gap: 8px;
+    }
+
+    #lw-fullscreen-button,
+    #lw-audio-button,
+    #lw-save-state-button,
+    #lw-load-state-button,
+    #lw-back-button,
+    #lw-menu-button {
+        box-sizing: border-box;
+        border: 0;
+        border-radius: 6px;
+        font: 600 14px Arial, Helvetica, sans-serif;
+        text-decoration: none;
+        cursor: pointer;
+        user-select: none;
+        transition: filter .2s ease, transform .2s ease;
+    }
+
+    #lw-fullscreen-button:hover,
+    #lw-audio-button:hover,
+    #lw-save-state-button:hover,
+    #lw-load-state-button:hover,
+    #lw-back-button:hover,
+    #lw-menu-button:hover {
+        filter: brightness(.94);
+    }
+
+    #lw-fullscreen-button:active,
+    #lw-audio-button:active,
+    #lw-save-state-button:active,
+    #lw-load-state-button:active,
+    #lw-back-button:active,
+    #lw-menu-button:active {
+        transform: scale(.97);
+    }
+
+    #lw-fullscreen-button,
+    #lw-audio-button,
+    #lw-save-state-button,
+    #lw-load-state-button {
+        display: inline-flex;
+        flex: 0 0 42px;
+        align-items: center;
+        justify-content: center;
+        width: 42px;
+        height: 42px;
+        padding: 0;
+        background: #0169cc;
+        color: #fff;
+    }
+
+    #lw-fullscreen-button svg,
+    #lw-audio-button svg,
+    #lw-save-state-button svg,
+    #lw-load-state-button svg {
+        width: 19px;
+        height: 19px;
+        fill: currentColor;
+    }
+
+    #lw-fullscreen-button svg[hidden] {
+        display: none !important;
+    }
+
+    #lw-audio-button { background: #218a58; }
+    #lw-save-state-button { background: #6656c7; }
+    #lw-load-state-button { background: #e48a19; }
+
+    #lw-back-button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        height: 42px;
+        padding: 0 16px;
+        background: #7fbe54;
+        color: #fff;
+        white-space: nowrap;
+    }
+
+    #lw-menu-button {
+        position: fixed;
+        top: max(12px, env(safe-area-inset-top));
+        right: max(12px, env(safe-area-inset-right));
+        z-index: 2147483645;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        height: 40px;
+        padding: 0 16px;
+        background: #d93025;
+        color: #fff;
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+    }
+
+    #lw-menu-button.lw-visible {
+        opacity: 1;
+        visibility: visible;
+        pointer-events: auto;
+    }
+
+    /* Manual save/load state modal */
+    #state-modal-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 2147483647;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 18px;
+        box-sizing: border-box;
+        background: rgba(0, 0, 0, .72);
+        backdrop-filter: blur(6px);
+        transition: opacity .18s ease, visibility .18s ease;
+    }
+
+    #state-modal-overlay.hidden {
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+    }
+
+    .state-modal {
+        position: relative;
+        width: min(520px, 94vw);
+        max-height: min(680px, 92vh);
+        overflow: auto;
+        padding: 28px;
+        box-sizing: border-box;
+        border: 1px solid rgba(127, 198, 255, .28);
+        border-radius: 14px;
+        background: linear-gradient(180deg, #142334, #0b1520);
+        color: #eef5fc;
+        text-align: left;
+        box-shadow: 0 25px 90px rgba(0, 0, 0, .7);
+    }
+
+    .state-modal h2 {
+        margin: 0 44px 8px 0;
+        font-size: 26px;
+    }
+
+    #state-modal-description {
+        margin: 0 0 22px;
+        color: #b8ccdd;
+        font-size: 14px;
+        line-height: 1.5;
+    }
+
+    #state-modal-close {
+        position: absolute;
+        top: 16px;
+        right: 16px;
+        width: 34px;
+        height: 34px;
+        border: 0;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, .1);
+        color: #fff;
+        font-size: 22px;
+        cursor: pointer;
+    }
+
+    .state-actions {
+        display: grid;
+        gap: 12px;
+    }
+
+    .state-actions.hidden,
+    #state-progress.hidden {
+        display: none;
+    }
+
+    .state-action-button,
+    .state-file-picker {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 46px;
+        padding: 0 18px;
+        box-sizing: border-box;
+        border: 0;
+        border-radius: 7px;
+        background: #287fc9;
+        color: #fff;
+        font: 700 14px Arial, Helvetica, sans-serif;
+        text-align: center;
+        cursor: pointer;
+    }
+
+    .state-action-button.secondary { background: #536679; }
+    .state-action-button.import,
+    .state-file-picker.import { background: #d77d14; }
+    .state-action-button:disabled,
+    .state-file-picker:has(input:disabled) {
+        opacity: .45;
+        cursor: not-allowed;
+    }
+
+    .state-file-picker input { display: none; }
+
+    #state-browser-details {
+        margin: 0;
+        padding: 10px 12px;
+        border-radius: 6px;
+        background: rgba(255, 255, 255, .06);
+        color: #b9cbdc;
+        font-size: 12px;
+        line-height: 1.45;
+    }
+
+    #state-progress {
+        height: 5px;
+        margin-top: 18px;
+        overflow: hidden;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, .12);
+    }
+
+    #state-progress::after {
+        content: "";
+        display: block;
+        width: 40%;
+        height: 100%;
+        border-radius: inherit;
+        background: #5eb8ff;
+        animation: state-progress 1s ease-in-out infinite alternate;
+    }
+
+    #state-status {
+        min-height: 20px;
+        margin: 14px 0 0;
+        color: #d8e9f7;
+        font-size: 13px;
+        line-height: 1.5;
+    }
+
+    #state-toast {
+        position: fixed;
+        left: 50%;
+        bottom: 76px;
+        z-index: 2147483647;
+        padding: 11px 18px;
+        border-radius: 999px;
+        background: rgba(18, 32, 45, .96);
+        color: #fff;
+        box-shadow: 0 8px 30px rgba(0, 0, 0, .45);
+        font-size: 13px;
+        opacity: 0;
+        visibility: hidden;
+        transform: translate(-50%, 10px);
+        transition: opacity .2s ease, visibility .2s ease, transform .2s ease;
+    }
+
+    #state-toast.visible {
+        opacity: 1;
+        visibility: visible;
+        transform: translate(-50%, 0);
+    }
+
+    @keyframes state-progress {
+        from { transform: translateX(-20%); }
+        to { transform: translateX(170%); }
+    }
+
+    @media (max-width: 480px) {
+        #lw-bottom-nav {
+            padding-right: max(8px, env(safe-area-inset-right));
+            padding-left: max(8px, env(safe-area-inset-left));
+        }
+
+        #lw-nav-controls {
+            gap: 7px;
+        }
+
+        #lw-back-button {
+            padding: 0 12px;
+            font-size: 13px;
+        }
+
+        #lw-menu-button {
+            top: max(8px, env(safe-area-inset-top));
+            right: max(8px, env(safe-area-inset-right));
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after {
+            animation-duration: .01ms !important;
+            animation-iteration-count: 1 !important;
+            transition-duration: .01ms !important;
+        }
+    }
+
+    #edition-selector, #lw-bottom-nav, #lw-menu-button, #state-modal-overlay, #state-toast,
+    #start_game_button { display: none !important; }
+    #loader_text { display: none !important; }
+    .loader-inner { width: min(420px, 70vw); }
+</style>
+</head>
+<body>
+<div id="edition-selector" role="dialog" aria-modal="true" aria-labelledby="edition-heading">
+    <div class="metro-picker">
+        <p class="metro-eyebrow">Command &amp; Conquer</p>
+        <h1 class="metro-heading" id="edition-heading">Choose your game</h1>
+        <p class="metro-description">Select an edition to start. The game will load after your choice.</p>
+        <div class="metro-tiles">
+            <button class="metro-tile" type="button" data-edition="redalert2">
+                <span class="tile-mark">01</span>
+                <span class="tile-title">Red Alert 2</span>
+                <span class="tile-subtitle">The original campaign</span>
+            </button>
+            <button class="metro-tile" type="button" data-edition="redalert2yurisrevenge">
+                <span class="tile-mark">02</span>
+                <span class="tile-title">Yuri’s Revenge</span>
+                <span class="tile-subtitle">The expansion campaign</span>
+            </button>
+        </div>
+    </div>
+</div>
+
+<div id="screen_container" aria-label="Command &amp; Conquer: Yuri's Revenge game screen"></div>
+
+<div id="loader" role="status" aria-live="polite">
+    <div class="loader-inner">
+        <div class="bar-wrap"><div id="loader_bar"></div></div>
+        <div id="loader_text" hidden></div>
+    </div>
+</div>
+
+<nav id="lw-bottom-nav" aria-label="Game controls">
+    <div id="lw-nav-controls">
+        <button id="lw-fullscreen-button" type="button" title="Enter fullscreen" aria-label="Enter fullscreen">
+            <svg id="lw-fullscreen-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path id="lw-fullscreen-path" d="M4 4h6v2H6v4H4V4Zm10 0h6v6h-2V6h-4V4ZM4 14h2v4h4v2H4v-6Zm14 0h2v6h-6v-2h4v-4Z"/>
+            </svg>
+        </button>
+        <button id="lw-audio-button" type="button" title="Mute audio" aria-label="Mute audio" aria-pressed="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path id="lw-audio-path" d="M4 9v6h4l5 4V5L8 9H4Zm11.5-.5a5 5 0 0 1 0 7l-1.4-1.4a3 3 0 0 0 0-4.2l1.4-1.4Zm2.8-2.8a9 9 0 0 1 0 12.6l-1.4-1.4a7 7 0 0 0 0-9.8l1.4-1.4Z"/>
+            </svg>
+        </button>
+        <button id="lw-save-state-button" type="button" title="Save state" aria-label="Save state">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 3h13l3 3v15H4V3Zm3 2v5h9V5H7Zm0 9v5h10v-5H7Zm7-8h2v3h-2V6Z"/>
+            </svg>
+        </button>
+        <button id="lw-load-state-button" type="button" title="Load state" aria-label="Load state">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 5h7l2 2h9v12H3V5Zm2 4v8h14V9H5Zm6 1h2v3.2l1.6-1.6L16 13l-4 4-4-4 1.4-1.4 1.6 1.6V10Z"/>
+            </svg>
+        </button>
+        <a id="lw-back-button" href="#">Back to Lemon-Web</a>
+    </div>
+</nav>
+
+<button id="lw-menu-button" type="button" aria-label="Show game menu" aria-hidden="true">Menu</button>
+
+<div id="state-modal-overlay" class="hidden" role="dialog" aria-modal="true" aria-labelledby="state-modal-title" aria-hidden="true">
+    <section class="state-modal">
+        <button id="state-modal-close" type="button" aria-label="Close state menu">&times;</button>
+        <h2 id="state-modal-title">Save State</h2>
+        <p id="state-modal-description"></p>
+
+        <div id="state-save-actions" class="state-actions">
+            <button id="state-save-browser" class="state-action-button" type="button">Save Game</button>
+            <button id="state-export-file" class="state-action-button secondary" type="button">Export State File</button>
+        </div>
+
+        <div id="state-load-actions" class="state-actions hidden">
+            <p id="state-browser-details">Checking browser save...</p>
+            <button id="state-load-browser" class="state-action-button" type="button" disabled>Load Game</button>
+            <label class="state-file-picker import">
+                Import Save Game
+                <input id="state-import-file" type="file" accept=".bin,.state,.v86state,application/octet-stream">
+            </label>
+        </div>
+
+        <div id="state-progress" class="hidden" aria-hidden="true"></div>
+        <p id="state-status" role="status" aria-live="polite"></p>
+    </section>
+</div>
+
+<div id="state-toast" role="status" aria-live="polite"></div>
+
+<script src="libv86.js?v=redalert2-web-1"></script>
+<script src="app.js?v=redalert2-web-1"></script>
+</body>
+</html>
