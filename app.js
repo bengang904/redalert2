@@ -21,6 +21,38 @@ const EDITION_KEY = URL_PARAMS.has("redalert2")
 const EDITION = EDITIONS[EDITION_KEY];
 const STATE_URL = EDITION.stateUrl;
 const BOOT_GRACE_MS = 10 * 1000;
+
+// Only startup-critical files are fetched early. Disk parts stay on-demand.
+let earlyStatePromise = null;
+let earlyStateBuffer = null;
+
+function warmStartupAsset(url) {
+    // Populate HTTP cache so V86's later XHR/fetch is a memory/disk hit.
+    return fetch(url, { cache: "force-cache", credentials: "same-origin", priority: "high" })
+        .then(function (r) { return r.ok ? r.arrayBuffer() : null; })
+        .catch(function () { return null; });
+}
+
+function startEarlyStateFetch() {
+    if (earlyStatePromise) return earlyStatePromise;
+    earlyStatePromise = fetchWithProgress(STATE_URL).then(function (buffer) {
+        earlyStateBuffer = buffer;
+        return buffer;
+    }).catch(function (error) {
+        earlyStatePromise = null;
+        earlyStateBuffer = null;
+        throw error;
+    });
+    return earlyStatePromise;
+}
+
+function startEarlyFirmwareWarm() {
+    // Parallel with state: BIOS + VGA BIOS + WASM (exact URLs V86 will request).
+    warmStartupAsset("bios/seabios.bin");
+    warmStartupAsset("bios/vgabios.bin");
+    warmStartupAsset("v86.wasm");
+}
+
 const SAMPLE_INTERVAL = 1000;
 const GAME_W = 800;
 const GAME_H = 600;
@@ -456,39 +488,77 @@ function resumeWebAudio() {
 }
 
 async function fetchWithProgress(url) {
-    const response = await fetch(url);
+    // Prefer the browser HTTP cache so a reload can reuse a previously
+    // downloaded state image when the server permits caching.
+    const response = await fetch(url, { cache: "force-cache", priority: "high" });
     if (!response.ok) throw new Error("HTTP " + response.status);
+
     const total = Number(response.headers.get("content-length")) || 0;
     const reader = response.body.getReader();
-    const chunks = [];
     let loaded = 0;
+    let output = null;
+    const chunks = [];
 
-    // Some static hosts omit Content-Length (for example, when streaming or
-    // compressing a response). Keep the loader visibly animated in that case
-    // instead of leaving a 0%-wide bar on screen.
+    // When Content-Length is available, write directly into one destination
+    // buffer. This avoids retaining every network chunk and then copying the
+    // entire state again through Blob.arrayBuffer().
+    if (total > 0 && Number.isSafeInteger(total) && total <= 0x7fffffff) {
+        try { output = new Uint8Array(total); } catch (_) { output = null; }
+    }
+
     if (!total && loaderBar) loaderBar.classList.add("indeterminate");
     else if (loaderBar) loaderBar.classList.remove("indeterminate");
 
     while (true) {
         const result = await reader.read();
         if (result.done) break;
-        chunks.push(result.value);
-        loaded += result.value.length;
+
+        const chunk = result.value;
+        if (output && loaded + chunk.length <= output.length) {
+            output.set(chunk, loaded);
+        } else {
+            if (output) {
+                // Content-Length was inaccurate; preserve all received bytes.
+                chunks.push(output.subarray(0, loaded));
+                output = null;
+            }
+            chunks.push(chunk);
+        }
+
+        loaded += chunk.length;
         if (total) {
             const percent = Math.min(100, Math.floor(100 * loaded / total));
-            setLoaderProgress(0.15 + 0.85 * loaded / total, "Loading game... " + percent + "%");
+            setLoaderProgress(0.15 + 0.85 * Math.min(1, loaded / total), "Loading game... " + percent + "%");
         }
     }
+
     if (loaderBar) loaderBar.classList.remove("indeterminate");
     setLoaderProgress(1, "Restoring game...");
-    return new Blob(chunks).arrayBuffer();
+
+    if (output && loaded === output.length) return output.buffer;
+    if (output) chunks.push(output.subarray(0, loaded));
+
+    // Fallback for servers that omit Content-Length or report it incorrectly.
+    const finalBuffer = new Uint8Array(loaded);
+    let offset = 0;
+    for (const chunk of chunks) {
+        finalBuffer.set(chunk, offset);
+        offset += chunk.length;
+    }
+    return finalBuffer.buffer;
 }
 
 async function restoreInitialState() {
     try {
-        setLoaderProgress(0, "Loading game...");
-        const stateData = await fetchWithProgress(STATE_URL);
+        setLoaderProgress(0.05, "Loading game...");
+        // Prefer the download that started at page load so state transfer
+        // overlaps BIOS / WASM / disk warm-up instead of starting late.
+        const stateData = earlyStateBuffer
+            ? earlyStateBuffer
+            : await (earlyStatePromise || startEarlyStateFetch());
+        setLoaderProgress(0.92, "Restoring game...");
         await emulator.restore_state(stateData);
+        earlyStateBuffer = null; // allow GC of the large buffer
         sawGameUI = false;
         desktopSamples = 0;
         initialStateReady = true;
@@ -730,9 +800,10 @@ function startEmulator() {
             use_parts: true,
         },
         acpi: false,
+        disable_jit: false, // keep JIT on for host FPS
         // Guest networking disabled to prevent all external network requests.
         preserve_mac_from_state_image: false,
-        mac_address_translation: true,
+        mac_address_translation: false, // no net device; skip translation work
         preserve_fixed_proportions: true,
         boot_order: 0x213,
         disable_speaker: false,
@@ -753,10 +824,19 @@ function startEmulator() {
         sawGameUI = false;
         desktopSamples = 0;
         setLoaderProgress(1, "Ready");
-        setTimeout(hideLoader, 650);
+        setTimeout(hideLoader, 120);
         startBootGate();
         applyAudioPreference();
         void resumeWebAudio();
+        // Prefer a low-latency, non-smoothed canvas path when the browser allows it.
+        try {
+            const canvas = screenContainer && screenContainer.querySelector("canvas");
+            if (canvas) {
+                canvas.style.imageRendering = "pixelated";
+                const ctx = canvas.getContext("2d", { alpha: false, desynchronized: true });
+                if (ctx) ctx.imageSmoothingEnabled = false;
+            }
+        } catch (_) {}
     });
     emulator.add_listener("screen-set-size", onScreenSetSize);
     emulator.add_listener("dac-enable", function () {
@@ -768,18 +848,31 @@ function startEmulator() {
     emulator.add_listener("dac-send-data", function () {
         audioPacketCount++;
         if (audioPacketCount === 1) console.info("Guest Sound Blaster audio stream detected.");
-        if (audioPacketCount === 1 || audioPacketCount % 500 === 0) {
-            const context = getAudioContext();
-            console.info("Audio diagnostics:", {
-                packets: audioPacketCount,
-                contextState: context ? context.state : "unavailable",
-                dacEnabled: !!(emulator && emulator.speaker_adapter && emulator.speaker_adapter.dac && emulator.speaker_adapter.dac.enabled),
-            });
-        }
     });
 }
 
+// Start the state download immediately so it overlaps V86 init / BIOS / WASM.
+// Disk image parts are NOT prefetched — they load only when the guest reads them.
+try {
+    startEarlyStateFetch();
+    startEarlyFirmwareWarm();
+} catch (error) {
+    console.warn("early startup fetch failed to start:", error);
+}
+
 document.addEventListener("DOMContentLoaded", function () {
+    // Cache assets that were actually requested (state, bios, on-demand disk parts).
+    if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.register("./sw.js").catch(function (err) {
+            console.warn("Service worker registration failed:", err);
+        });
+    }
+
+    try {
+        startEarlyStateFetch();
+        startEarlyFirmwareWarm();
+    } catch (_) {}
+
     const editionSelector = document.getElementById("edition-selector");
     document.title = EDITION.label + " — Browser Edition";
     if (editionSelector) editionSelector.classList.add("hidden");
@@ -798,7 +891,11 @@ document.addEventListener("DOMContentLoaded", function () {
         void requestPersistentStorage();
     }, { once: true });
 
-    setLoaderProgress(0, "Preparing " + EDITION.label + "...");
+    if (loaderText && loaderText.textContent && loaderText.textContent.indexOf("Loading") === 0) {
+        // Early state fetch is already updating the bar; leave it alone.
+    } else {
+        setLoaderProgress(0, "Preparing " + EDITION.label + "...");
+    }
     startEmulator();
 
     // Browsers may suspend Web Audio until a trusted user gesture occurs.

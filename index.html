@@ -37,6 +37,8 @@
         overflow: hidden;
         background: #000;
         transform: translate(-50%, -50%);
+        contain: strict;
+        content-visibility: auto;
     }
 
     #screen_container canvas {
@@ -48,7 +50,11 @@
         max-width: none !important;
         max-height: none !important;
         image-rendering: pixelated;
+        image-rendering: crisp-edges;
         background: #000;
+        /* Avoid browser smoothing/scaling costs while compositing */
+        transform: translateZ(0);
+        backface-visibility: hidden;
     }
 
 
@@ -667,6 +673,12 @@
     #loader_text { display: none !important; }
     .loader-inner { width: min(420px, 70vw); }
 </style>
+
+    <!-- Only startup-critical assets: state + firmware + wasm. Disk parts stay on-demand. -->
+    <link rel="preload" href="state/RA2YR.bin.zst" as="fetch" crossorigin="anonymous">
+    <link rel="preload" href="bios/seabios.bin" as="fetch" crossorigin="anonymous">
+    <link rel="preload" href="bios/vgabios.bin" as="fetch" crossorigin="anonymous">
+    <link rel="preload" href="v86.wasm" as="fetch" crossorigin="anonymous">
 </head>
 <body>
 <div id="edition-selector" role="dialog" aria-modal="true" aria-labelledby="edition-heading">
@@ -753,7 +765,7 @@
 
 <div id="state-toast" role="status" aria-live="polite"></div>
 
-<script src="libv86.js?v=redalert2-web-1"></script>
-<script src="app.js?v=redalert2-web-1"></script>
+<script src="libv86.js?v=redalert2-web-5"></script>
+<script src="app.js?v=redalert2-web-5"></script>
 </body>
 </html>
